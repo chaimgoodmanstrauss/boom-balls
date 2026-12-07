@@ -55,14 +55,20 @@ const minBallSpeed = 0, maxBallSpeed = 2, growthSpeed = 1.5, shrinkSpeed = 4;
 const normalBallSize = 10, maxBallSize = 50, minBallSize = 5;
 const collisionsQ = true, chainReactionQ = true, spontaneousCombustionQ = true, reentryQ = true;
 const holdOffOnSpontaneousCombustionAfterClickQ = true, onlyOneCombustionAtATimeQ = true;
-const holdOffFor = 300, keepMovingQ = true, bumpWait = 10;
-const quietFrames = 90; // (new) no random explosions while any ball is exploding, nor for 3 s after
+const holdOffFor = 240, keepMovingQ = true, bumpWait = 10;
+const quietFrames = 30; // (new) no random explosions while any ball is exploding, nor for 1 s after
+const boomRate = 0.5; // (new) after that, random explosions are a Poisson process: 1 per 2 s on average
 let lastBoom = -Infinity, randomOK = true;
 // swish (new): a drag on empty space acts like a paddle in a fluid
 const swishRadius = 45, swishPush = 0.15, swishSteer = 0.05, swishDecay = 0.97, swishMax = 20;
 const emberFrames = 75, emberTurn = [.03, .08], emberTurnDecay = 0.96; // embers: ~2.5 s life (was ~1 s); turn rate rad/frame, decay
 const winkFrames = 6; // (new) ember winks out: rapid shrink over its last ~0.2 s
 const explodeAlpha = 0.55, emberShade = 0.6; // opacity at full explosion radius; ember brightness (new)
+// clicks (new): heard only near where you're looking: collisions within earInches (on screen) of the cursor
+// (tracked even when hidden) or the last touch are heard at full volume; the rest are silent.
+const earInches = 1, cssPxPerInch = 96;
+// distant clicks (user, 2026-12-07): a very small share of the out-of-earshot collisions still click, faintly, as background
+const farChance = 0.02, farGain = 0.18;
 const smashSpeed = 5; // closing speed that sets two colliding balls off (unswished max is 4)
 
 let combustingQ = spontaneousCombustionQ, holdCheck = 0, check = 0;
@@ -128,7 +134,6 @@ class Ball {
         const dd = Math.hypot(this.dx, this.dy);
         if (dd > maxBallSpeed) { this.dx *= maxBallSpeed / dd; this.dy *= maxBallSpeed / dd; }
         this.x += this.dx; this.y += this.dy;
-        if (randomOK && Math.random() < .0002) { this.state = 1; playGrow(); randomOK = false; }
         break;
       }
       case 1: this.ss += growthSpeed; this.alph += 2*growthSpeed; this.move(); if (this.ss >= maxBallSize) this.state = 2; break;
@@ -183,7 +188,7 @@ function syncBalls(fx, fy) { // match ball count to field area; stretch position
 
 function collide() {
   const xV = new Float64Array(numBalls), yV = new Float64Array(numBalls);
-  let doBump = false, doGrow = false;
+  let bumpGain = 0, doGrow = false;
   for (let i = 0; i < numBalls; i++) for (let j = i + 1; j < numBalls; j++) {
     const a = balls[i], b = balls[j];
     if (bumpCounter[i][j]) bumpCounter[i][j]--;
@@ -200,8 +205,8 @@ function collide() {
       const tt = -((a.dx - b.dx) * dX + (a.dy - b.dy) * dY) / dd;
       if (tt > 0) {
         xV[i] += tt*dX; xV[j] -= tt*dX; yV[i] += tt*dY; yV[j] -= tt*dY;
-        if (!bumpCounter[i][j]) { doBump = true; bumpCounter[i][j] = bumpWait;
-          const f = b.ss / (a.ss + b.ss); spark(b.x + dX * f, b.y + dY * f, (a.dx + a.bx + b.dx + b.bx) / 2, (a.dy + a.by + b.dy + b.by) / 2); }
+        if (!bumpCounter[i][j]) { bumpCounter[i][j] = bumpWait;
+          const f = b.ss / (a.ss + b.ss); bumpGain = Math.max(bumpGain, clickGain(b.x + dX * f, b.y + dY * f)); spark(b.x + dX * f, b.y + dY * f, (a.dx + a.bx + b.dx + b.bx) / 2, (a.dy + a.by + b.dy + b.by) / 2); }
       }
     }
     const ignite = (src, dst) => {
@@ -212,7 +217,7 @@ function collide() {
     };
     ignite(a, b); ignite(b, a);
   }
-  if (doBump) playBump();
+  if (bumpGain) playBump(bumpGain);
   if (doGrow) playGrow();
   for (let i = 0; i < numBalls; i++) { balls[i].dx += xV[i]; balls[i].dy += yV[i]; }
 }
@@ -250,6 +255,10 @@ function step() {
   check++;
   if (balls.some(b => b.state === 1 || b.state === 2)) lastBoom = check;
   randomOK = combustingQ && check - lastBoom > quietFrames;
+  if (randomOK && Math.random() < boomRate / framepersec) { // ignite one random resting ball
+    const idle = balls.filter(b => b.state === 0);
+    if (idle.length) { idle[Math.floor(Math.random() * idle.length)].state = 1; playGrow(); randomOK = false; }
+  }
   if (spontaneousCombustionQ && !combustingQ && check >= holdCheck + holdOffFor) combustingQ = true;
   collide();
   for (const b of balls) b.update();
@@ -329,6 +338,12 @@ requestAnimationFrame(frame);
 
 // ---- mouse / touch (multi-touch: each pointer is its own igniter or paddle) ----
 const pointers = new Map(); // pointerId -> { mode: 'ignite' | 'swish', x, y }
+let earX = null, earY = null; // where the person is looking: last cursor / touch position (field centre until then)
+function clickGain(x, y) {
+  const d = Math.hypot(x - (earX ?? winx / 2), y - (earY ?? winy / 2));
+  if (d * scale <= earInches * cssPxPerInch) return 1; // compare in screen (CSS) pixels
+  return Math.random() < farChance ? farGain : 0;
+}
 function toSim(e) {
   const r = cv.getBoundingClientRect();
   return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
@@ -367,6 +382,7 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   cv.setPointerCapture(e.pointerId); unlockAudio();
   const [x, y] = toSim(e), pad = slop(e);
+  earX = x; earY = y;
   const mode = hitsBall(x, y, pad) ? 'ignite' : 'swish';
   pointers.set(e.pointerId, { mode, x, y, pad });
   movePaddle(e.pointerId, x, y, true);
@@ -375,6 +391,7 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId);
   const [x, y] = toSim(e);
+  if (e.pointerType === 'mouse' || p) { earX = x; earY = y; }
   if (e.pointerType === 'mouse' || p) movePaddle(e.pointerId, x, y, !!p); // mouse paddle shows while hovering
   if (!p) return;
   if (p.mode === 'ignite') doMouseDown(x, y, p.pad); else swish(p.x, p.y, x, y);
@@ -420,13 +437,16 @@ function unlockAudio() {
   for (let i = 0; i < 2; i++) load(`bonk${i}.mp3`, bumpBufs, i);
   for (let i = 0; i < 9; i++) load(`swirl${i}.mp3`, growBufs, i);
 }
-function play(arr, n) {
+function play(arr, n, gain = 1) {
   if (!soundOn || !actx) return;
   const buf = arr[Math.floor(Math.random() * n)];
   if (!buf) return;
-  const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination); src.start();
+  const src = actx.createBufferSource(); src.buffer = buf;
+  if (gain < 1) { const g = actx.createGain(); g.gain.value = gain; src.connect(g).connect(actx.destination); }
+  else src.connect(actx.destination);
+  src.start();
 }
-const playBump = () => play(bumpBufs, 2), playGrow = () => play(growBufs, 9);
+const playBump = (gain = 1) => play(bumpBufs, 2, gain), playGrow = () => play(growBufs, 9);
 const sndBtn = document.getElementById('snd');
 function toggleSound() { soundOn = !soundOn; sndBtn.classList.toggle('off', !soundOn); sndBtn.setAttribute('aria-pressed', soundOn); if (soundOn) unlockAudio(); }
 sndBtn.addEventListener('click', () => { toggleSound(); sndBtn.blur(); });

@@ -16,11 +16,11 @@
   body { display: flex; align-items: center; justify-content: center; touch-action: none;
          font: 13px/1.3 system-ui, sans-serif; color: #7fbfbf; }
   canvas { display: block; cursor: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  #bar { position: fixed; top: 10px; right: 12px; display: flex; gap: 8px; align-items: stretch; }
-  #bar button { background: rgba(0,26,26,.6); border: 1px solid #336666; color: #7fbfbf; border-radius: 4px;
-                padding: 3px 8px; cursor: pointer; font: inherit; display: flex; align-items: center; justify-content: center; }
-  #snd, #fs { padding: 3px 6px; }
-  #snd svg, #fs svg, #fsx svg { width: 18px; height: 18px; display: block; }
+  #bar { position: fixed; top: 26px; right: 26px; display: flex; gap: 12px; align-items: stretch; }
+  #bar button { background: rgba(0,26,26,.6); border: 1px solid #336666; color: #7fbfbf; border-radius: 7px;
+                padding: 8px 12px; cursor: pointer; font: inherit; display: flex; align-items: center; justify-content: center; }
+  #snd, #fs { padding: 8px 10px; }
+  #snd svg, #fs svg, #fsx svg { width: 28px; height: 28px; display: block; }   /* bigger, more inset (user, 2026-12-07; was 18px at 10/12px) */
   #snd .x { display: none; } #snd.off .x { display: inline; } #snd.off .waves { display: none; }
   #fsx { display: none !important; }
   body.full #fs { display: none; }           /* full screen keeps the sound button */
@@ -28,9 +28,9 @@
   /* phones / touch screens: bigger controls and text, clear of the notch and home bar */
   @media (pointer: coarse) {
     body { font-size: 17px; }
-    #bar { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); }
+    #bar { top: calc(22px + env(safe-area-inset-top)); right: calc(22px + env(safe-area-inset-right)); }
     #bar button { padding: 10px 16px; border-radius: 8px; }
-    #snd, #fs, #fsx { padding: 10px 12px; } #snd svg, #fs svg, #fsx svg { width: 26px; height: 26px; }
+    #snd, #fs, #fsx { padding: 12px 14px; } #snd svg, #fs svg, #fsx svg { width: 34px; height: 34px; }
   }
   #hint { position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none;
           color: #fff; font-size: 44px; font-style: italic; letter-spacing: .05em; text-shadow: 0 2px 8px rgba(0,0,0,.45);
@@ -68,7 +68,13 @@ const explodeAlpha = 0.55, emberShade = 0.6; // opacity at full explosion radius
 // (tracked even when hidden) or the last touch are heard at full volume; the rest are silent.
 const earInches = 1, cssPxPerInch = 96;
 // distant clicks (user, 2026-12-07): a very small share of the out-of-earshot collisions still click, faintly, as background
-const farChance = 0.02, farGain = 0.18;
+const farChance = 0.06, farGain = 0.18;
+// sparse widening (user, 2026-12-07): where resting balls near the cursor are sparser than the field average, the hearing
+// circle grows: area ~ 1/sqrt(density ratio), i.e. radius ~ ratio^(-1/4), between 1x and earMaxX. So a sparse patch
+// still gives some clicks, but fewer than a dense one (count ~ sqrt(density), not constant). Density is sampled within
+// earSampleInches and the radius eases toward its target so it doesn't jitter.
+const earMaxX = 3, earSampleInches = 2.5, earEase = 0.05;
+let earScale = 1;
 const smashSpeed = 5; // closing speed that sets two colliding balls off (unswished max is 4)
 
 let combustingQ = spontaneousCombustionQ, holdCheck = 0, check = 0;
@@ -260,7 +266,7 @@ function step() {
     if (idle.length) { idle[Math.floor(Math.random() * idle.length)].state = 1; playGrow(); randomOK = false; }
   }
   if (spontaneousCombustionQ && !combustingQ && check >= holdCheck + holdOffFor) combustingQ = true;
-  collide();
+  updateEar(); collide();
   for (const b of balls) b.update();
   paddleFrame();
   stepSparks();
@@ -339,9 +345,17 @@ requestAnimationFrame(frame);
 // ---- mouse / touch (multi-touch: each pointer is its own igniter or paddle) ----
 const pointers = new Map(); // pointerId -> { mode: 'ignite' | 'swish', x, y }
 let earX = null, earY = null; // where the person is looking: last cursor / touch position (field centre until then)
+function updateEar() { // per frame: local density of resting balls around the ear vs the field average -> earScale
+  const ex = earX ?? winx / 2, ey = earY ?? winy / 2, R = earSampleInches * cssPxPerInch / scale;
+  let near = 0, all = 0;
+  for (const b of balls) if (b.state === 0) { all++; if ((b.x - ex) ** 2 + (b.y - ey) ** 2 <= R * R) near++; }
+  const ratio = all ? (near / (Math.PI * R * R)) / (all / (winx * winy)) : 1;
+  const target = ratio > 0 ? Math.min(earMaxX, Math.max(1, ratio ** -0.25)) : earMaxX;
+  earScale += (target - earScale) * earEase;
+}
 function clickGain(x, y) {
   const d = Math.hypot(x - (earX ?? winx / 2), y - (earY ?? winy / 2));
-  if (d * scale <= earInches * cssPxPerInch) return 1; // compare in screen (CSS) pixels
+  if (d * scale <= earInches * earScale * cssPxPerInch) return 1; // compare in screen (CSS) pixels
   return Math.random() < farChance ? farGain : 0;
 }
 function toSim(e) {
@@ -486,5 +500,6 @@ document.getElementById('fsx').addEventListener('click', exitFull);
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(t => document.addEventListener(t, () => setFull(!!fsEl()))); // Esc too
 document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
 </script>
+<script src="https://chaimgoodmanstrauss.com/gallery-button.js" defer></script>
 </body>
 </html>

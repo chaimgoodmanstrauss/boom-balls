@@ -312,12 +312,19 @@ function paddleHit(p) { // solid paddle: push balls out of the arc and bounce th
     if (d >= reach || d === 0) continue;
     const nx = ex / d, ny = ey / d;
     b.x = qx + nx * reach; b.y = qy + ny * reach;
+    // reflect the steady drift off the paddle like a wall; otherwise only the decaying swish part bounces
+    // and the drift carries the ball back in, so it rattles against a still paddle forever
+    const dn = b.dx * nx + b.dy * ny;
+    const bump = dn < 0;
+    if (bump) { b.dx -= 2 * dn * nx; b.dy -= 2 * dn * ny; }
     const rel = (b.dx + b.bx - p.fx) * nx + (b.dy + b.by - p.fy) * ny; // approach speed vs the paddle
     if (rel < 0) {
       const j = -(1 + paddleBounce) * rel;
       b.bx += j * nx; b.by += j * ny;
       const m = Math.hypot(b.bx, b.by);
       if (m > swishMax) { b.bx *= swishMax / m; b.by *= swishMax / m; }
+    }
+    if (rel < 0 || bump) {
       if (bumpReady(p)) { playBump(); spark(qx + nx * paddleW / 2, qy + ny * paddleW / 2, (b.dx + b.bx + p.fx) / 2, (b.dy + b.by + p.fy) / 2); }
     }
   }

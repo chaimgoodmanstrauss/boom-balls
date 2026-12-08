@@ -2,7 +2,7 @@
   "name": "Boom Balls",
   "cat": "Toys",
   "icon": "rings",
-  "desc": "Boom balls.",
+  "desc": "Boom balls: a chill and mesmerizing game without score or goal.",
   "path": "boom-balls/",
   "live": true,
   "img": "icons/boom-balls.jpg"

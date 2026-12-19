@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Boom Balls</title>
+<!-- og:begin (link previews; written by claude-code-sessions/og-tags.py, edit there) -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Chaim Goodman-Strauss">
+<meta property="og:title" content="Boom Balls">
+<meta property="og:description" content="Boom balls: a chill and mesmerizing game without score or goal.">
+<meta property="og:url" content="https://chaimgoodmanstrauss.com/boom-balls/">
+<meta property="og:image" content="https://chaimgoodmanstrauss.com/icons/boom-balls.jpg?v=3d0af78b">
+<meta property="og:image:alt" content="Boom Balls">
+<meta name="twitter:card" content="summary">
+<meta name="description" content="Boom balls: a chill and mesmerizing game without score or goal.">
+<!-- og:end -->
 <link rel="stylesheet" href="https://chaimgoodmanstrauss.com/cgs-ui.css?v=2026120811">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -163,7 +174,7 @@ class Ball {
   display() {
     if (this.state > 3) return;
     const P = this.pal, A = this.ss * this.ss;
-    if (this.state === 1) { // growing: ramp by area from the ball's colour to the light, see-through look
+    if (this.state === 1) { // growing: ramp by area from the ball's color to the light, see-through look
       const t = Math.max(0, Math.min(1, (A - normalBallSize ** 2) / (maxBallSize ** 2 - normalBallSize ** 2)));
       ctx.fillStyle = rgba(P.base, P.light, t, lerp(1, explodeAlpha, t));
     } else if (this.state === 2) { // shrinking: ramp by area from the full-radius look to the ember
@@ -333,7 +344,7 @@ function paddleHit(p) { // solid paddle: push balls out of the arc and bounce th
 let lastPaddleBump = 0;
 function bumpReady() { if (check - lastPaddleBump < 3) return false; lastPaddleBump = check; return true; }
 function drawPaddle(p) {
-  const cx = p.x + Math.cos(p.ang) * paddleR, cy = p.y + Math.sin(p.ang) * paddleR; // circle centre ahead
+  const cx = p.x + Math.cos(p.ang) * paddleR, cy = p.y + Math.sin(p.ang) * paddleR; // circle center ahead
   ctx.beginPath();
   ctx.arc(cx, cy, paddleR, p.ang + Math.PI - paddleHalf, p.ang + Math.PI + paddleHalf);
   ctx.lineCap = 'round';
@@ -352,7 +363,7 @@ requestAnimationFrame(frame);
 
 // ---- mouse / touch (multi-touch: each pointer is its own igniter or paddle) ----
 const pointers = new Map(); // pointerId -> { mode: 'ignite' | 'swish', x, y }
-let earX = null, earY = null; // where the person is looking: last cursor / touch position (field centre until then)
+let earX = null, earY = null; // where the person is looking: last cursor / touch position (field center until then)
 function updateEar() { // per frame: local density of resting balls around the ear vs the field average -> earScale
   const ex = earX ?? winx / 2, ey = earY ?? winy / 2, R = earSampleInches * cssPxPerInch / scale;
   let near = 0, all = 0;
